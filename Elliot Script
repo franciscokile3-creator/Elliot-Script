@@ -1,0 +1,197 @@
+--// Elliot Aim Assist Script v2
+--// Smooth camera aim | Rayfield GUI | C key toggle | Respawn safe
+--// Works on all executors (Arceus X, Ronix, Delta)
+
+local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
+
+local Window = Rayfield:CreateWindow({
+	Name = "Elliot Aim Assist v2",
+	LoadingTitle = "Loading Elliot Aim...",
+	LoadingSubtitle = "Camera Targeting System",
+	ConfigurationSaving = {
+		Enabled = false,
+	},
+})
+
+local Tab = Window:AddTab({
+	Name = "Main",
+	Icon = "home",
+})
+
+--// Camera tip
+Rayfield:Notify({
+	Title = "Camera Tip 🎥",
+	Content = "Go to Roblox Settings → Camera → Change Mode to 'Classic' for a better experience.",
+	Duration = 8
+})
+
+--// SETTINGS
+local TargetPartName = "Torso"
+local Smoothness = 0.15
+local AnimationID = "114155003741146" -- ✅ Your chosen animation ID
+local IgnoreHP_Min = 131
+local DetectionRange = 15
+local IgnoreHPEnabled = true
+
+local Camera = workspace.CurrentCamera
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+
+local AimEnabled = false
+local AnimationActive = false
+
+--// Find nearest target (with HP filter toggle)
+local function getNearestTarget()
+	local nearest, distance = nil, math.huge
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer and player.Character then
+			local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+			local part = player.Character:FindFirstChild(TargetPartName)
+			local root = player.Character:FindFirstChild("HumanoidRootPart")
+
+			if humanoid and part and root then
+				local hp = humanoid.Health
+				local dist = (root.Position - LocalPlayer.Character.HumanoidRootPart.Position).Magnitude
+				if hp > 0 and (not IgnoreHPEnabled or hp < IgnoreHP_Min) and dist <= DetectionRange then
+					if dist < distance then
+						nearest, distance = player, dist
+					end
+				end
+			end
+		end
+	end
+	return nearest
+end
+
+--// Smooth camera aim
+local function smoothAim(target)
+	if target and target.Character and target.Character:FindFirstChild(TargetPartName) then
+		local aimPos = target.Character[TargetPartName].Position
+		local newCFrame = CFrame.new(Camera.CFrame.Position, aimPos)
+		Camera.CFrame = Camera.CFrame:Lerp(newCFrame, Smoothness)
+	end
+end
+
+--// GUI toggle for aim assist
+local AimToggle = Tab:CreateToggle({
+	Name = "Enable Aim Assist",
+	CurrentValue = false,
+	Flag = "AimAssistToggle",
+	Callback = function(Value)
+		AimEnabled = Value
+		Rayfield:Notify({
+			Title = "Aim Assist",
+			Content = Value and "Activated (Press C to toggle)" or "Deactivated",
+			Duration = 3
+		})
+	end,
+})
+
+--// Toggle for Ignore HP filter
+Tab:CreateToggle({
+	Name = "Ignore HP Filter",
+	CurrentValue = IgnoreHPEnabled,
+	Flag = "IgnoreHP",
+	Callback = function(Value)
+		IgnoreHPEnabled = Value
+		Rayfield:Notify({
+			Title = "Ignore HP",
+			Content = Value and "Enabled" or "Disabled",
+			Duration = 3
+		})
+	end,
+})
+
+--// Detection Range Textbox
+Tab:CreateInput({
+	Name = "Detection Range",
+	PlaceholderText = tostring(DetectionRange),
+	RemoveTextAfterFocusLost = true,
+	Callback = function(Text)
+		local num = tonumber(Text)
+		if num then
+			DetectionRange = num
+			Rayfield:Notify({
+				Title = "Detection Range",
+				Content = "Set to " .. num .. " studs.",
+				Duration = 3
+			})
+		else
+			Rayfield:Notify({
+				Title = "Invalid Input",
+				Content = "Not a valid number.",
+				Duration = 3
+			})
+		end
+	end,
+})
+
+--// Smoothness Slider
+Tab:CreateSlider({
+	Name = "Smoothness",
+	Range = {0.05, 0.3},
+	Increment = 0.01,
+	CurrentValue = Smoothness,
+	Flag = "SmoothnessSlider",
+	Callback = function(Value)
+		Smoothness = Value
+	end,
+})
+
+--// Keybind (C)
+UserInputService.InputBegan:Connect(function(input, gp)
+	if not gp and input.KeyCode == Enum.KeyCode.C then
+		AimEnabled = not AimEnabled
+		AimToggle:Set(AimEnabled)
+		Rayfield:Notify({
+			Title = "Aim Assist",
+			Content = AimEnabled and "Enabled (C pressed)" or "Disabled (C pressed)",
+			Duration = 2.5
+		})
+	end
+end)
+
+--// Main animation detector
+local function checkAnimationTrack()
+	local humanoid = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+	if not humanoid then return end
+
+	-- Reset aim assist when dead
+	humanoid.Died:Connect(function()
+		AimEnabled = false
+		AnimationActive = false
+		AimToggle:Set(false)
+		Rayfield:Notify({
+			Title = "Aim Assist",
+			Content = "Reset due to death. Re-enable after respawn.",
+			Duration = 4
+		})
+	end)
+
+	-- Detect animation
+	humanoid.AnimationPlayed:Connect(function(track)
+		local animId = track.Animation.AnimationId:gsub("rbxassetid://", "")
+		if animId == AnimationID then
+			AnimationActive = true
+			while track.IsPlaying and AimEnabled and AnimationActive do
+				task.wait(0.01)
+				local target = getNearestTarget()
+				if target then
+					smoothAim(target)
+				end
+			end
+			AnimationActive = false
+		end
+	end)
+end
+
+--// Character load
+LocalPlayer.CharacterAdded:Connect(function()
+	task.wait(1)
+	checkAnimationTrack()
+end)
+
+if LocalPlayer.Character then
+	checkAnimationTrack()
+end
